@@ -1,0 +1,31 @@
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: reactive-order-db
+    environment:
+      POSTGRES_DB: orderdb
+      POSTGRES_USER: orderuser
+      POSTGRES_PASSWORD: orderpass
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U orderuser -d orderdb"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+  
+  maildev:
+    image: maildev/maildev
+    container_name: reactive-order-mail
+    ports:
+      - "1080:1080"
+      - "1025:1025"
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+    driver: local

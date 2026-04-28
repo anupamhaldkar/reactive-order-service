@@ -1,0 +1,66 @@
+version: '3'
+
+vars:
+  DB_PORT: 5432
+  BACKEND_PORT: 8080
+  FRONTEND_PORT: 5173
+
+tasks:
+  default:
+    desc: List available tasks
+    cmds:
+      - task --list
+
+  init:
+    desc: Initialize project (install dependencies)
+    cmds:
+      - cd backend && mvn clean install -DskipTests
+      - cd frontend && npm install
+
+  db:
+    desc: Start database and mail services (Docker)
+    cmds:
+      - docker compose up -d
+    status:
+      - docker ps | grep reactive-order-db
+      - docker ps | grep reactive-order-mail
+
+  db-stop:
+    desc: Stop all docker services
+    cmds:
+      - docker compose down
+
+  backend:
+    desc: Start Spring Boot backend
+    deps: [db]
+    cmds:
+      - lsof -ti:{{.BACKEND_PORT}} | xargs kill -9 2>/dev/null || true
+      - cd backend && mvn spring-boot:run
+
+  frontend:
+    desc: Start Vite frontend
+    cmds:
+      - cd frontend && npm run dev
+
+  up:
+    desc: Start entire system (DB + Backend + Frontend)
+    summary: Starts all services in parallel.
+    deps: [db]
+    cmds:
+      - |
+        echo "🚀 Starting all services..."
+        (task backend) & (task frontend) & wait
+
+  down:
+    desc: Stop everything (Docker + kill ports)
+    cmds:
+      - task: db-stop
+      - lsof -ti:{{.BACKEND_PORT}} | xargs kill -9 2>/dev/null || true
+      - lsof -ti:{{.FRONTEND_PORT}} | xargs kill -9 2>/dev/null || true
+      - echo "🛑 All services stopped."
+
+  clean:
+    desc: Clean build artifacts
+    cmds:
+      - cd backend && mvn clean
+      - rm -rf frontend/dist frontend/node_modules
