@@ -20,11 +20,16 @@ interface Product {
 export default function Catalog() {
   const [allProducts, setAllProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [placingOrder, setPlacingOrder] = useState(false);
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [sortBy, setSortBy] = useState<string>('DEFAULT');
   const [selectedVariants, setSelectedVariants] = useState<Record<number, string>>({});
   const [viewProductDetails, setViewProductDetails] = useState<any | null>(null);
+  const [showAddressForm, setShowAddressForm] = useState(false);
+  const [shippingAddress, setShippingAddress] = useState('');
+  const [orderNotes, setOrderNotes] = useState('');
   
   const { cart, addToCart, removeFromCart, clearCart, cartTotal } = useCart();
   const { token, isAuthenticated } = useAuth();
@@ -37,8 +42,12 @@ export default function Catalog() {
 
   const fetchProducts = async () => {
     setLoading(true);
+    setError(null);
     try {
       const response = await fetch('/api/products');
+      if (!response.ok) {
+        throw new Error(`Failed to fetch products: ${response.status}`);
+      }
       const data = await response.json();
       if (data.success) {
         setAllProducts(data.data);
@@ -49,9 +58,13 @@ export default function Catalog() {
           }
         });
         setSelectedVariants(prev => ({ ...prev, ...initialVariants }));
+      } else {
+        throw new Error(data.message || 'Failed to load products');
       }
     } catch (err) {
-      console.error('Failed to fetch products:', err);
+      const errorMessage = err instanceof Error ? err.message : 'Failed to load products';
+      setError(errorMessage);
+      showToast(errorMessage, 'error');
     } finally {
       setLoading(false);
     }
@@ -104,13 +117,29 @@ export default function Catalog() {
       navigate('/login');
       return;
     }
-    
-    if (cart.length === 0) return;
 
+    if (cart.length === 0) {
+      showToast('Your cart is empty', 'warning');
+      return;
+    }
+
+    // Show address form if not already shown
+    if (!showAddressForm) {
+      setShowAddressForm(true);
+      return;
+    }
+
+    // Validate shipping address
+    if (!shippingAddress.trim()) {
+      showToast('Please enter a shipping address', 'error');
+      return;
+    }
+
+    setPlacingOrder(true);
     try {
       const orderPayload = {
-        shippingAddress: '123 Test Street, City, Country',
-        notes: 'Standard delivery',
+        shippingAddress: shippingAddress.trim(),
+        notes: orderNotes.trim(),
         items: cart.map(item => ({
           productId: item.productId,
           quantity: item.quantity,
@@ -131,11 +160,19 @@ export default function Catalog() {
       if (response.ok && data.success) {
         clearCart();
         fetchProducts(); // Refresh stock
+        setShowAddressForm(false);
+        setShippingAddress('');
+        setOrderNotes('');
+        showToast('Order placed successfully!', 'success');
       } else {
-        showToast(data.message || 'Failed to place order', 'error');
+        const errorMessage = data.message || 'Failed to place order';
+        showToast(errorMessage, 'error');
       }
     } catch (err) {
-      showToast('Network error while placing order', 'error');
+      const errorMessage = err instanceof Error ? err.message : 'Network error while placing order';
+      showToast(errorMessage, 'error');
+    } finally {
+      setPlacingOrder(false);
     }
   };
 
@@ -196,6 +233,11 @@ export default function Catalog() {
           {loading ? (
             <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '40vh' }}>
               <Loader message="Loading our catalog..." />
+            </div>
+          ) : error ? (
+            <div className="glass-panel p-8" style={{ textAlign: 'center' }}>
+              <p style={{ color: '#ef4444', marginBottom: '1rem' }}>{error}</p>
+              <button className="btn-primary" onClick={fetchProducts}>Retry</button>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3">
@@ -313,8 +355,44 @@ export default function Catalog() {
               </span>
             </div>
 
-            <button className="btn-primary" style={{ width: '100%' }} onClick={placeOrder}>
-              {isAuthenticated ? 'Place Order' : 'Login to Order'}
+            {showAddressForm && (
+              <div style={{ marginBottom: '1rem' }}>
+                <div style={{ marginBottom: '0.5rem' }}>
+                  <label style={{ display: 'block', fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '0.25rem' }}>
+                    Shipping Address *
+                  </label>
+                  <input
+                    type="text"
+                    className="input-field"
+                    placeholder="Enter your shipping address"
+                    value={shippingAddress}
+                    onChange={(e) => setShippingAddress(e.target.value)}
+                    style={{ width: '100%' }}
+                  />
+                </div>
+                <div style={{ marginBottom: '0.5rem' }}>
+                  <label style={{ display: 'block', fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '0.25rem' }}>
+                    Order Notes (optional)
+                  </label>
+                  <textarea
+                    className="input-field"
+                    placeholder="Any special instructions..."
+                    value={orderNotes}
+                    onChange={(e) => setOrderNotes(e.target.value)}
+                    rows={2}
+                    style={{ width: '100%', resize: 'vertical' }}
+                  />
+                </div>
+              </div>
+            )}
+
+            <button
+              className="btn-primary"
+              style={{ width: '100%' }}
+              onClick={placeOrder}
+              disabled={placingOrder}
+            >
+              {placingOrder ? 'Placing Order...' : (showAddressForm ? 'Confirm Order' : (isAuthenticated ? 'Place Order' : 'Login to Order'))}
             </button>
           </div>
         )}

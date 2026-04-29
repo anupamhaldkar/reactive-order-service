@@ -3,6 +3,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { ShieldAlert, Package, CheckCircle, Clock, Truck, XCircle, RefreshCw, Plus, Edit2, Trash2, List } from 'lucide-react';
 import Loader from '../components/Loader';
+import { useOrderNotifications } from '../hooks/useOrderNotifications';
 
 export default function AdminDashboard() {
   const [orders, setOrders] = useState<any[]>([]);
@@ -11,7 +12,7 @@ export default function AdminDashboard() {
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'orders' | 'inventory' | 'products'>('orders');
   const [orderStatusFilter, setOrderStatusFilter] = useState<string>('ALL');
-  
+
   // Product Form State
   const [showProductForm, setShowProductForm] = useState(false);
   const [editingProduct, setEditingProduct] = useState<any>(null);
@@ -19,9 +20,12 @@ export default function AdminDashboard() {
   const [logs, setLogs] = useState<any[]>([]);
   const [viewingLogsFor, setViewingLogsFor] = useState<number | null>(null);
   const [processingOrderId, setProcessingOrderId] = useState<number | null>(null);
-  
-  const { token } = useAuth();
+
+  const { token, isAdmin } = useAuth();
   const { showToast } = useToast();
+
+  // Connect to SSE for real-time updates (admin sees all orders)
+  useOrderNotifications(token, true);
 
   useEffect(() => {
     fetchData();

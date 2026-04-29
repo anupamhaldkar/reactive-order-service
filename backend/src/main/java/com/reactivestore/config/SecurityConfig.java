@@ -57,7 +57,7 @@ public class SecurityConfig {
                                 "/api-docs/**", "/webjars/**").permitAll()
 
                         // Actuator
-                        .pathMatchers("/actuator/health", "/actuator/info").permitAll()
+                        .pathMatchers("/actuator/health", "/actuator/info", "/actuator/prometheus", "/actuator/metrics").permitAll()
 
                         // SSE notifications (authenticated)
                         .pathMatchers("/api/notifications/**").authenticated()

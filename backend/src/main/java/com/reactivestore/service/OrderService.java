@@ -13,7 +13,7 @@ import com.reactivestore.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.reactive.TransactionalOperator;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -35,6 +35,7 @@ public class OrderService {
     private final ProductService productService;
     private final NotificationService notificationService;
     private final MailService mailService;
+    private final TransactionalOperator transactionalOperator;
 
     // Valid state transitions
     private static final Map<OrderStatus, Set<OrderStatus>> VALID_TRANSITIONS = Map.of(
@@ -50,9 +51,8 @@ public class OrderService {
     /**
      * Place a new order with stock validation and reservation.
      */
-    @Transactional
     public Mono<OrderResponse> placeOrder(String username, OrderRequest request) {
-        return userRepository.findByUsername(username)
+        Mono<OrderResponse> orderMono = userRepository.findByUsername(username)
                 .switchIfEmpty(Mono.error(new ResourceNotFoundException("User", "username", username)))
                 .flatMap(user -> {
                     // Create the order
@@ -98,17 +98,21 @@ public class OrderService {
                                         });
                             });
                 });
+
+        return orderMono.as(transactionalOperator::transactional);
     }
 
     /**
      * Process a single order item: validate stock, reserve it, create the item.
      */
     private Mono<OrderItem> processOrderItem(Long orderId, OrderItemRequest itemReq) {
+        log.info("Processing order item: Product ID={}, Quantity={}", itemReq.getProductId(), itemReq.getQuantity());
         return productRepository.findById(itemReq.getProductId())
                 .switchIfEmpty(Mono.error(
                         new ResourceNotFoundException("Product", "id", itemReq.getProductId())))
                 .flatMap(product -> {
                     // Reserve stock
+                    log.info("Reserving stock for product ID={}, Quantity={}", itemReq.getProductId(), itemReq.getQuantity());
                     return productService.reserveStock(product.getId(), itemReq.getQuantity())
                             .then(Mono.defer(() -> {
                                 BigDecimal subtotal = product.getPrice()
@@ -124,6 +128,7 @@ public class OrderService {
                                         .createdAt(LocalDateTime.now())
                                         .build();
 
+                                log.info("Created order item: Order ID={}, Product ID={}, Quantity={}", orderId, itemReq.getProductId(), itemReq.getQuantity());
                                 return orderItemRepository.save(orderItem);
                             }));
                 });
@@ -133,6 +138,7 @@ public class OrderService {
      * Get an order by ID with full details.
      */
     public Mono<OrderResponse> getOrderById(Long orderId) {
+        log.info("Fetching order details for ID: {}", orderId);
         return orderRepository.findById(orderId)
                 .switchIfEmpty(Mono.error(new ResourceNotFoundException("Order", "id", orderId)))
                 .flatMap(this::buildOrderResponse);
@@ -167,7 +173,6 @@ public class OrderService {
     /**
      * Update order status with state machine validation.
      */
-    @Transactional
     public Mono<OrderResponse> updateOrderStatus(Long orderId, String newStatusStr) {
         OrderStatus newStatus;
         try {
@@ -176,7 +181,7 @@ public class OrderService {
             return Mono.error(new IllegalArgumentException("Invalid order status: " + newStatusStr));
         }
 
-        return orderRepository.findById(orderId)
+        Mono<OrderResponse> statusMono = orderRepository.findById(orderId)
                 .switchIfEmpty(Mono.error(new ResourceNotFoundException("Order", "id", orderId)))
                 .flatMap(order -> {
                     OrderStatus currentStatus = OrderStatus.valueOf(order.getStatus());
@@ -204,14 +209,15 @@ public class OrderService {
                                         .then(buildOrderResponse(updatedOrder));
                             });
                 });
+
+        return statusMono.as(transactionalOperator::transactional);
     }
 
     /**
      * Cancel an order and release reserved stock.
      */
-    @Transactional
     public Mono<OrderResponse> cancelOrder(Long orderId, String username) {
-        return orderRepository.findById(orderId)
+        Mono<OrderResponse> cancelMono = orderRepository.findById(orderId)
                 .switchIfEmpty(Mono.error(new ResourceNotFoundException("Order", "id", orderId)))
                 .flatMap(order -> {
                     // Verify ownership (unless admin)
@@ -243,6 +249,8 @@ public class OrderService {
                                         });
                             });
                 });
+
+        return cancelMono.as(transactionalOperator::transactional);
     }
 
     /**

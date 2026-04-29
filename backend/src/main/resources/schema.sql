@@ -7,6 +7,8 @@ CREATE TABLE IF NOT EXISTS users (
     full_name   VARCHAR(100) NOT NULL,
     role        VARCHAR(20)  NOT NULL DEFAULT 'CUSTOMER',
     active      BOOLEAN      NOT NULL DEFAULT TRUE,
+    reset_token VARCHAR(255),
+    reset_token_expiry TIMESTAMP,
     created_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -20,6 +22,7 @@ CREATE TABLE IF NOT EXISTS products (
     stock       INT            NOT NULL DEFAULT 0,
     category    VARCHAR(100),
     image_url   VARCHAR(500),
+    variants    VARCHAR(500),
     active      BOOLEAN        NOT NULL DEFAULT TRUE,
     created_at  TIMESTAMP      NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at  TIMESTAMP      NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -35,7 +38,7 @@ CREATE TABLE IF NOT EXISTS orders (
     notes           VARCHAR(1000),
     created_at      TIMESTAMP      NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at      TIMESTAMP      NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT fk_orders_user FOREIGN KEY (user_id) REFERENCES users(id)
+    CONSTRAINT fk_orders_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
 -- Order Items table
@@ -46,9 +49,10 @@ CREATE TABLE IF NOT EXISTS order_items (
     quantity    INT            NOT NULL,
     unit_price  DECIMAL(10, 2) NOT NULL,
     subtotal    DECIMAL(12, 2) NOT NULL,
+    variant     VARCHAR(100),
     created_at  TIMESTAMP      NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT fk_order_items_order   FOREIGN KEY (order_id)   REFERENCES orders(id),
-    CONSTRAINT fk_order_items_product FOREIGN KEY (product_id) REFERENCES products(id)
+    CONSTRAINT fk_order_items_order   FOREIGN KEY (order_id)   REFERENCES orders(id) ON DELETE CASCADE,
+    CONSTRAINT fk_order_items_product FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE RESTRICT
 );
 
 -- Inventory audit log
@@ -58,7 +62,7 @@ CREATE TABLE IF NOT EXISTS inventory_log (
     change_qty  INT         NOT NULL,
     reason      VARCHAR(200),
     created_at  TIMESTAMP   NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT fk_inventory_log_product FOREIGN KEY (product_id) REFERENCES products(id)
+    CONSTRAINT fk_inventory_log_product FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE
 );
 
 -- Indexes
@@ -67,7 +71,3 @@ CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
 CREATE INDEX IF NOT EXISTS idx_order_items_order_id ON order_items(order_id);
 CREATE INDEX IF NOT EXISTS idx_products_category ON products(category);
 CREATE INDEX IF NOT EXISTS idx_inventory_log_product ON inventory_log(product_id);
-ALTER TABLE products ADD COLUMN IF NOT EXISTS variants VARCHAR(500);
-ALTER TABLE order_items ADD COLUMN IF NOT EXISTS variant VARCHAR(100);
-ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_token VARCHAR(255);
-ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_token_expiry TIMESTAMP;

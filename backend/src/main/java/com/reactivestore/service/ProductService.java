@@ -12,7 +12,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.codec.multipart.FilePart;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.reactive.TransactionalOperator;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -30,6 +30,7 @@ public class ProductService {
 
     private final ProductRepository productRepository;
     private final InventoryLogRepository inventoryLogRepository;
+    private final TransactionalOperator transactionalOperator;
 
     /**
      * Get all active products.
@@ -76,41 +77,40 @@ public class ProductService {
     /**
      * Create a new product (Admin only).
      */
-    @Transactional
     public Mono<ProductResponse> createProduct(ProductRequest request) {
-        Product product = Product.builder()
-                .name(request.getName())
-                .description(request.getDescription())
-                .price(request.getPrice())
-                .stock(request.getStock())
-                .category(request.getCategory() != null ? request.getCategory().toUpperCase() : null)
-                .imageUrl(request.getImageUrl())
-                .variants(request.getVariants())
-                .active(true)
-                .createdAt(LocalDateTime.now())
-                .updatedAt(LocalDateTime.now())
-                .build();
+        return Mono.defer(() -> {
+            Product product = Product.builder()
+                    .name(request.getName())
+                    .description(request.getDescription())
+                    .price(request.getPrice())
+                    .stock(request.getStock())
+                    .category(request.getCategory() != null ? request.getCategory().toUpperCase() : null)
+                    .imageUrl(request.getImageUrl())
+                    .variants(request.getVariants())
+                    .active(true)
+                    .createdAt(LocalDateTime.now())
+                    .updatedAt(LocalDateTime.now())
+                    .build();
 
-        return productRepository.save(product)
-                .doOnSuccess(p -> log.info("Created product: {} (ID: {})", p.getName(), p.getId()))
-                .flatMap(savedProduct -> {
-                    // Log the initial inventory
-                    InventoryLog inventoryLog = InventoryLog.builder()
-                            .productId(savedProduct.getId())
-                            .changeQty(savedProduct.getStock())
-                            .reason("Initial stock on product creation")
-                            .createdAt(LocalDateTime.now())
-                            .build();
-                    return inventoryLogRepository.save(inventoryLog)
-                            .thenReturn(savedProduct);
-                })
-                .map(this::toResponse);
+            return productRepository.save(product)
+                    .doOnSuccess(p -> log.info("Created product: {} (ID: {})", p.getName(), p.getId()))
+                    .flatMap(savedProduct -> {
+                        InventoryLog inventoryLog = InventoryLog.builder()
+                                .productId(savedProduct.getId())
+                                .changeQty(savedProduct.getStock())
+                                .reason("Initial stock on product creation")
+                                .createdAt(LocalDateTime.now())
+                                .build();
+                        return inventoryLogRepository.save(inventoryLog)
+                                .thenReturn(savedProduct);
+                    })
+                    .map(this::toResponse);
+        }).as(transactionalOperator::transactional);
     }
 
     /**
      * Update an existing product (Admin only).
      */
-    @Transactional
     public Mono<ProductResponse> updateProduct(Long id, ProductRequest request) {
         return productRepository.findById(id)
                 .switchIfEmpty(Mono.error(new ResourceNotFoundException("Product", "id", id)))
@@ -142,13 +142,13 @@ public class ProductService {
                             });
                 })
                 .doOnSuccess(p -> log.info("Updated product: {} (ID: {})", p.getName(), p.getId()))
-                .map(this::toResponse);
+                .map(this::toResponse)
+                .as(transactionalOperator::transactional);
     }
 
     /**
      * Soft-delete a product (Admin only).
      */
-    @Transactional
     public Mono<Void> deleteProduct(Long id) {
         return productRepository.findById(id)
                 .switchIfEmpty(Mono.error(new ResourceNotFoundException("Product", "id", id)))
@@ -158,13 +158,13 @@ public class ProductService {
                     return productRepository.save(product);
                 })
                 .doOnSuccess(p -> log.info("Soft-deleted product ID: {}", id))
-                .then();
+                .then()
+                .as(transactionalOperator::transactional);
     }
 
     /**
      * Reserve stock for an order (decrease stock).
      */
-    @Transactional
     public Mono<Void> reserveStock(Long productId, int quantity) {
         return productRepository.findById(productId)
                 .switchIfEmpty(Mono.error(new ResourceNotFoundException("Product", "id", productId)))
@@ -187,13 +187,13 @@ public class ProductService {
                                         .build();
                                 return inventoryLogRepository.save(inventoryLog).then();
                             });
-                });
+                })
+                .as(transactionalOperator::transactional);
     }
 
     /**
      * Release stock (on order cancellation).
      */
-    @Transactional
     public Mono<Void> releaseStock(Long productId, int quantity) {
         return productRepository.updateStock(productId, quantity)
                 .flatMap(rowsUpdated -> {
@@ -204,7 +204,8 @@ public class ProductService {
                             .createdAt(LocalDateTime.now())
                             .build();
                     return inventoryLogRepository.save(inventoryLog).then();
-                });
+                })
+                .as(transactionalOperator::transactional);
     }
 
     /**

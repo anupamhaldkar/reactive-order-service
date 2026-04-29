@@ -141,13 +141,42 @@ public class UserService {
                     if (user.getResetTokenExpiry().isBefore(LocalDateTime.now())) {
                         return Mono.error(new BadCredentialsException("Reset token has expired"));
                     }
-                    
+
                     user.setPassword(passwordEncoder.encode(request.getNewPassword()));
                     user.setResetToken(null);
                     user.setResetTokenExpiry(null);
                     user.setUpdatedAt(LocalDateTime.now());
-                    
+
                     return userRepository.save(user).then();
                 });
+    }
+
+    /**
+     * Update user profile information.
+     */
+    public Mono<User> updateProfile(String username, RegisterRequest request) {
+        return userRepository.findByUsername(username)
+                .switchIfEmpty(Mono.error(new ResourceNotFoundException("User", "username", username)))
+                .flatMap(user -> {
+                    // Check if email is being changed and if it's already taken
+                    if (!user.getEmail().equals(request.getEmail())) {
+                        return userRepository.existsByEmail(request.getEmail())
+                                .flatMap(emailExists -> {
+                                    if (emailExists) {
+                                        return Mono.error(new DuplicateResourceException(
+                                                "User", "email", request.getEmail()));
+                                    }
+                                    return updateUserFields(user, request);
+                                });
+                    }
+                    return updateUserFields(user, request);
+                });
+    }
+
+    private Mono<User> updateUserFields(User user, RegisterRequest request) {
+        user.setFullName(request.getFullName());
+        user.setEmail(request.getEmail());
+        user.setUpdatedAt(LocalDateTime.now());
+        return userRepository.save(user);
     }
 }
